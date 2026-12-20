@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Weather analytics</title>
+<meta name="description" content="Explore the past 15 or 30 days and the next 7 days of temperature, humidity and precipitation for any city in the world, with ECMWF and NOAA model data.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a3550">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Weather">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="sky">
+  <div class="wrap">
+    <div class="bar">
+      <span class="brand">Weather analytics</span>
+      <button id="settings-btn" class="ghost" aria-expanded="false" aria-controls="settings">Units and model</button>
+    </div>
+
+    <div id="settings" class="settings" hidden>
+      <div class="field">
+        <span class="flabel">Temperature</span>
+        <div class="seg" role="group" aria-label="Temperature unit" data-setting="temperature">
+          <button type="button" data-value="metric">°C</button>
+          <button type="button" data-value="imperial">°F</button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="flabel">Precipitation</span>
+        <div class="seg" role="group" aria-label="Precipitation unit" data-setting="other">
+          <button type="button" data-value="metric">mm</button>
+          <button type="button" data-value="imperial">in</button>
+        </div>
+      </div>
+      <div class="field">
+        <label class="flabel" for="model">Weather model</label>
+        <select id="model"></select>
+      </div>
+      <p id="model-note" class="note"></p>
+    </div>
+
+    <form id="search-form" class="search" role="search" autocomplete="off">
+      <label for="search" class="sr">Search for a city</label>
+      <input id="search" type="search" inputmode="search" enterkeyhint="search" placeholder="Search any city, e.g. Springfield"
+        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggestions" spellcheck="false">
+      <ul id="suggestions" class="suggestions" role="listbox" hidden></ul>
+    </form>
+    <div id="recents" class="chips" aria-label="Recent places"></div>
+
+    <div id="place" class="place">
+      <h1 id="place-name">Pick a city</h1>
+      <p id="place-meta" class="meta">Search above to see its past month and next week.</p>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div id="welcome" class="welcome">
+    <p>Try one of these:</p>
+    <div id="starters" class="chips light"></div>
+  </div>
+
+  <section id="dash" hidden>
+    <div class="modes seg big" role="group" aria-label="Data shown" data-state="mode">
+      <button type="button" data-value="history">Past days <small>history</small></button>
+      <button type="button" data-value="forecast">Next 7 days <small>forecast</small></button>
+    </div>
+
+    <div class="controls">
+      <div class="seg" role="group" aria-label="Historical period" data-state="period" id="period-ctl">
+        <button type="button" data-value="15">15 days</button>
+        <button type="button" data-value="30">30 days</button>
+      </div>
+      <div class="seg" role="group" aria-label="Daily or hourly" data-state="view">
+        <button type="button" data-value="daily">Daily</button>
+        <button type="button" data-value="hourly">Hourly</button>
+      </div>
+    </div>
+
+    <p id="period-line" class="period-line"></p>
+
+    <div id="error" class="error" role="alert" hidden>
+      <p id="error-text"></p>
+      <button type="button" id="retry">Try again</button>
+    </div>
+
+    <div id="tiles" class="tiles" role="tablist" aria-label="Metric"></div>
+
+    <article class="card">
+      <div class="card-head">
+        <div>
+          <h2 id="chart-title">Chart</h2>
+          <p id="chart-sub" class="sub"></p>
+        </div>
+        <span id="badge" class="badge"></span>
+      </div>
+      <div class="chart-box">
+        <canvas id="chart" role="img" aria-label="Weather chart"></canvas>
+        <div id="chart-empty" class="empty" hidden></div>
+        <div id="chart-loading" class="loading" hidden><span></span></div>
+      </div>
+    </article>
+
+    <details class="card table-card" id="table-card">
+      <summary>All values</summary>
+      <div class="scroll"><table id="table"></table></div>
+    </details>
+  </section>
+</main>
+
+<footer class="wrap foot">
+  <p id="source-line">Data: Open-Meteo, from ECMWF, NOAA and national weather models.</p>
+  <p class="note">Past days are hour-by-hour model analysis (the model's best estimate of what happened, built from observations), not readings from a single weather station. Forecast values are predictions and are always shown in the forecast colour.</p>
+</footer>
+
+<script src="vendor/chart.umd.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
