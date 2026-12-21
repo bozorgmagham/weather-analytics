@@ -12,9 +12,13 @@
 //       time: ['YYYY-MM-DDTHH:MM', ...],          // location's local time
 //       series: { temperature: [...], humidity: [...], precipitation: [...] } }
 //     Values are metric (°C, %, mm), null where the source has no data.
+//
+//   getArchiveHourly(place, {start, end, signal}) -> same shape as getHourly,
+//     kind 'archive', for any past date range ('YYYY-MM-DD', inclusive).
 
 const GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 const WX_URL = 'https://api.open-meteo.com/v1/forecast';
+const ARCHIVE_URL = 'https://archive-api.open-meteo.com/v1/archive';
 
 // App metric key -> Open-Meteo hourly variable.
 export const FIELD_MAP = {
@@ -117,6 +121,38 @@ export async function getHourly(place, { kind, days, model = 'best_match', signa
   return {
     kind,
     model,
+    timezone: data.timezone,
+    tzAbbr: data.timezone_abbreviation,
+    utcOffsetSeconds: data.utc_offset_seconds ?? 0,
+    generatedAt: new Date().toISOString(),
+    time: h.time,
+    series,
+  };
+}
+
+// Past weather for any date range from the ERA5 reanalysis archive (ECMWF),
+// which goes back to 1940 and is filled up to about yesterday.
+export async function getArchiveHourly(place, { start, end, signal }) {
+  const params = new URLSearchParams({
+    latitude: place.latitude.toFixed(4),
+    longitude: place.longitude.toFixed(4),
+    start_date: start,
+    end_date: end,
+    hourly: Object.values(FIELD_MAP).join(','),
+    timezone: 'auto',
+  });
+  const data = await getJSON(`${ARCHIVE_URL}?${params}`, signal);
+  const h = data.hourly;
+  if (!h || !Array.isArray(h.time) || h.time.length === 0) {
+    throw new ProviderError('No archived weather data is available for this location and date.');
+  }
+  const series = {};
+  for (const [key, field] of Object.entries(FIELD_MAP)) {
+    series[key] = Array.isArray(h[field]) ? h[field].map(v => (v == null ? null : Number(v))) : h.time.map(() => null);
+  }
+  return {
+    kind: 'archive',
+    model: 'era5',
     timezone: data.timezone,
     tzAbbr: data.timezone_abbreviation,
     utcOffsetSeconds: data.utc_offset_seconds ?? 0,

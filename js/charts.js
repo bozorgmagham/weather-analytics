@@ -46,13 +46,38 @@ export function drawChart(canvas, spec) {
     maxBarThickness: 28,
   };
 
+  // Optional thin comparison lines (e.g. one per year) drawn behind the main series.
+  const extras = (spec.extras || []).map(x => ({
+    label: x.label,
+    data: x.values,
+    type: 'line',
+    borderColor: x.color,
+    backgroundColor: x.color,
+    borderWidth: 1.5,
+    pointRadius: many ? 0 : 2,
+    pointHoverRadius: 4,
+    pointBackgroundColor: x.color,
+    tension: 0.3,
+    fill: false,
+    order: 2,
+  }));
+  dataset.order = 1;
+  if (spec.mainColor) {
+    const c = cssVar(spec.mainColor);
+    dataset.borderColor = c;
+    dataset.pointBackgroundColor = c;
+    dataset.hoverBackgroundColor = c;
+    dataset.backgroundColor = spec.type === 'bar' ? alpha(c, 0.75) : alpha(c, extras.length ? 0.06 : 0.12);
+    if (extras.length && spec.type === 'line') dataset.borderWidth = 3.5;
+  }
+
   const options = {
     responsive: true,
     maintainAspectRatio: false,
     animation: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? false : { duration: 250 },
     interaction: { mode: 'index', intersect: false },
     plugins: {
-      legend: { display: false },
+      legend: { display: extras.length > 0, position: 'bottom', labels: { color: ink, boxWidth: 14, boxHeight: 3, padding: 12 } },
       tooltip: {
         displayColors: false,
         padding: 10,
@@ -61,10 +86,11 @@ export function drawChart(canvas, spec) {
           title: items => (items.length ? spec.tooltipTitle(items[0].dataIndex) : ''),
           label: item => {
             const v = item.raw;
-            if (v == null) return 'No data';
-            return `${spec.seriesLabel}: ${v.toFixed(spec.decimals)}${spec.unit === '%' || spec.unit.startsWith('°') ? '' : ' '}${spec.unit}`;
+            const name = item.dataset.label;
+            if (v == null) return `${name}: no data`;
+            return `${name}: ${v.toFixed(spec.decimals)}${spec.unit === '%' || spec.unit.startsWith('°') ? '' : ' '}${spec.unit}`;
           },
-          afterLabel: item => (spec.extraTooltip ? spec.extraTooltip(item.dataIndex) : ''),
+          afterLabel: item => (spec.extraTooltip && item.datasetIndex === 0 ? spec.extraTooltip(item.dataIndex) : ''),
         },
       },
     },
@@ -91,7 +117,7 @@ export function drawChart(canvas, spec) {
   };
 
   if (chart) chart.destroy();
-  chart = new Chart(canvas, { type: spec.type, data: { labels: spec.labels, datasets: [dataset] }, options });
+  chart = new Chart(canvas, { type: spec.type, data: { labels: spec.labels, datasets: [dataset, ...extras] }, options });
   return chart;
 }
 

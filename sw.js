@@ -2,7 +2,7 @@
 // instantly; weather requests go to the network first and fall back to the
 // last saved answer when offline.
 
-const VERSION = 'wxa-v1';
+const VERSION = 'wxa-v2';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/app.js', 'js/analytics.js', 'js/charts.js', 'js/metrics.js', 'js/search.js', 'js/store.js',

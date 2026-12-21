@@ -73,6 +73,15 @@
     <div class="modes seg big" role="group" aria-label="Data shown" data-state="mode">
       <button type="button" data-value="history">Past days <small>history</small></button>
       <button type="button" data-value="forecast">Next 7 days <small>forecast</small></button>
+      <button type="button" data-value="samedate">Same date <small>past 3 years</small></button>
+    </div>
+
+    <div id="sd-ctl" class="sd-ctl" hidden>
+      <span class="sd-label">Window ends on</span>
+      <label class="sr" for="sd-month">Month</label>
+      <select id="sd-month"></select>
+      <label class="sr" for="sd-day">Day</label>
+      <select id="sd-day"></select>
     </div>
 
     <div class="controls">
@@ -119,7 +128,7 @@
 
 <footer class="wrap foot">
   <p id="source-line">Data: Open-Meteo, from ECMWF, NOAA and national weather models.</p>
-  <p class="note">Past days are hour-by-hour model analysis (the model's best estimate of what happened, built from observations), not readings from a single weather station. Forecast values are predictions and are always shown in the forecast colour.</p>
+  <p class="note">Past days are hour-by-hour model analysis (the model's best estimate of what happened, built from observations), not readings from a single weather station. Forecast values are predictions and are always shown in the forecast colour. "Same date, past 3 years" uses the ERA5 reanalysis archive from ECMWF, so the weather model setting does not apply there.</p>
 </footer>
 
 <script src="vendor/chart.umd.min.js"></script>

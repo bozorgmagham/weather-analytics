@@ -11,6 +11,7 @@
   --dim: light-dark(#5a6b77, #9db1bf);
   --hist: light-dark(#0b6e75, #4fc3c9);     /* past data */
   --fc: light-dark(#d9541e, #ff8a50);       /* forecast */
+  --past3: light-dark(#5a3fb0, #b9a6ff);    /* same date, past 3 years */
   --err: light-dark(#b3261e, #ff8a80);
   --radius: 14px;
   --font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -113,11 +114,20 @@ main { padding-top: 18px; padding-bottom: 12px }
 .seg button[aria-pressed=true] { background: var(--bg); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12) }
 .sky .seg button[aria-pressed=true] { background: #fff; color: #13202a }
 
-.modes { display: grid; grid-template-columns: 1fr 1fr; width: 100% }
+.modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100% }
 .modes button { min-height: 52px; font: 600 16px/1.15 var(--head); display: grid; place-content: center; gap: 2px }
 .modes button small { font: 500 12px/1 var(--font); color: var(--dim) }
 .modes button[data-value=history][aria-pressed=true] { box-shadow: inset 0 -3px 0 var(--hist) }
 .modes button[data-value=forecast][aria-pressed=true] { box-shadow: inset 0 -3px 0 var(--fc) }
+.modes button[data-value=samedate][aria-pressed=true] { box-shadow: inset 0 -3px 0 var(--past3) }
+.modes button { padding: 0 6px }
+
+.sd-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px }
+.sd-label { font-size: 14px; color: var(--dim); margin-right: 2px }
+.sd-ctl select {
+  min-height: 44px; font-size: 16px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--ink); padding: 0 10px;
+}
 
 .controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px }
 .period-line { margin: 12px 0 0; color: var(--dim); font-size: 14px }
@@ -173,6 +183,7 @@ th { color: var(--dim); font-weight: 500; font-size: 13px }
 
 body[data-mode=history] { --accent: var(--hist) }
 body[data-mode=forecast] { --accent: var(--fc) }
+body[data-mode=samedate] { --accent: var(--past3) }
 
 @media (max-width: 420px) {
   .tiles { gap: 6px }

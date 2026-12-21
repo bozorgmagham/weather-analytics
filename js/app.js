@@ -1,6 +1,6 @@
 import { METRICS, metricByKey, unitOf, convert, decimalsOf, format } from './metrics.js';
-import { getHistory, getForecast, MODELS, SOURCE } from './weather-service.js';
-import { dailyAggregate, hourOfDayProfile, periodSummary, isEmpty, fromHour, localHour } from './analytics.js';
+import { getHistory, getForecast, getSameDate, MODELS, SOURCE, ARCHIVE_SOURCE } from './weather-service.js';
+import { dailyAggregate, hourOfDayProfile, periodSummary, isEmpty, fromHour, localHour, sameDateDaily, sameDateHourly, sameDateSummary, todayIn } from './analytics.js';
 import { initSearch, placeLabel, flag } from './search.js';
 import { drawChart, clearChart } from './charts.js';
 import * as store from './store.js';
@@ -17,12 +17,17 @@ const STARTERS = [
 ];
 
 const saved = store.load();
+const MODES = ['history', 'forecast', 'samedate'];
+const nowLocal = todayIn(Intl.DateTimeFormat().resolvedOptions().timeZone);
+const okMonth = m => Number.isInteger(m) && m >= 1 && m <= 12;
 const state = {
   place: saved.place || null,
   recents: Array.isArray(saved.recents) ? saved.recents : [],
   units: { temperature: 'metric', other: 'metric', ...(saved.units || {}) },
   model: MODELS.some(m => m.id === saved.model) ? saved.model : 'best_match',
-  mode: saved.mode === 'forecast' ? 'forecast' : 'history',
+  mode: MODES.includes(saved.mode) ? saved.mode : 'history',
+  sdMonth: okMonth(saved.sdMonth) ? saved.sdMonth : Number(nowLocal.slice(5, 7)),
+  sdDay: Number.isInteger(saved.sdDay) && saved.sdDay >= 1 && saved.sdDay <= 31 ? saved.sdDay : Number(nowLocal.slice(8, 10)),
   period: saved.period === 30 ? 30 : 15,
   view: saved.view === 'hourly' ? 'hourly' : 'daily',
   metric: metricByKey[saved.metric] ? saved.metric : 'temperature',
@@ -32,12 +37,13 @@ const state = {
 const data = {
   history: { status: 'idle', value: null, error: null, key: '', at: 0 },
   forecast: { status: 'idle', value: null, error: null, key: '', at: 0 },
+  samedate: { status: 'idle', value: null, error: null, key: '', at: 0 },
 };
 let ctrl = null;
 
 function persist() {
-  const { place, recents, units, model, mode, period, view, metric } = state;
-  store.save({ place, recents, units, model, mode, period, view, metric });
+  const { place, recents, units, model, mode, period, view, metric, sdMonth, sdDay } = state;
+  store.save({ place, recents, units, model, mode, period, view, metric, sdMonth, sdDay });
 }
 
 /* ---------- Formatting ---------- */
@@ -75,7 +81,11 @@ function syncSegs() {
     const cur = state.units[seg.dataset.setting];
     seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.value === cur)));
   });
-  $('period-ctl').hidden = state.mode !== 'history';
+  $('period-ctl').hidden = state.mode === 'forecast';
+  $('sd-ctl').hidden = state.mode !== 'samedate';
+  $('sd-month').value = String(state.sdMonth);
+  fillDays();
+  $('sd-day').value = String(state.sdDay);
   document.body.dataset.mode = state.mode;
   $('model').value = state.model;
   $('model-note').textContent = MODELS.find(m => m.id === state.model)?.note || '';
@@ -91,7 +101,7 @@ function bindControls() {
       if (state[k] === v) return;
       state[k] = v;
       persist();
-      if (k === 'period') load(); else render();
+      if (k === 'period' || k === 'mode') load(); else render();
     });
   });
   document.querySelectorAll('.seg[data-setting]').forEach(seg => {
@@ -115,7 +125,24 @@ function bindControls() {
     $('settings-btn').setAttribute('aria-expanded', String(open));
   });
   $('retry').addEventListener('click', () => load(true));
+  const monthName = new Intl.DateTimeFormat(undefined, { month: 'long', timeZone: 'UTC' });
+  $('sd-month').replaceChildren(...Array.from({ length: 12 }, (_, i) => new Option(monthName.format(new Date(Date.UTC(2000, i, 1))), String(i + 1))));
+  $('sd-month').addEventListener('change', e => {
+    state.sdMonth = Number(e.target.value);
+    state.sdDay = Math.min(state.sdDay, DAYS_IN_MONTH[state.sdMonth - 1]);
+    persist();
+    load();
+  });
+  $('sd-day').addEventListener('change', e => { state.sdDay = Number(e.target.value); persist(); load(); });
   $('starters').replaceChildren(...STARTERS.map(p => chip(p, 'chip')));
+}
+
+// Feb has 29 so Feb 29 can be picked; other years use Feb 28.
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+function fillDays() {
+  const n = DAYS_IN_MONTH[state.sdMonth - 1];
+  const sel = $('sd-day');
+  if (sel.options.length !== n) sel.replaceChildren(...Array.from({ length: n }, (_, i) => new Option(String(i + 1), String(i + 1))));
 }
 
 function chip(p, cls) {
@@ -164,6 +191,13 @@ async function load(force = false) {
     jobs.push(getForecast(p, { model: state.model, signal })
       .then(v => { data.forecast = { status: 'ready', value: v, error: null, key: fKey, at: Date.now() }; })
       .catch(err => { if (err.name !== 'AbortError') data.forecast = { status: 'error', value: null, error: err, key: fKey, at: 0 }; }));
+  }
+  const sKey = `${placeKey(p)}|${state.sdMonth}-${state.sdDay}|${state.period}`;
+  if (state.mode === 'samedate' && (data.samedate.key !== sKey || stale(data.samedate) || data.samedate.status === 'error')) {
+    data.samedate = { status: 'loading', value: data.samedate.key === sKey ? data.samedate.value : null, error: null, key: sKey, at: 0 };
+    jobs.push(getSameDate(p, { month: state.sdMonth, day: state.sdDay, days: state.period, signal })
+      .then(v => { data.samedate = { status: 'ready', value: v, error: null, key: sKey, at: Date.now() }; })
+      .catch(err => { if (err.name !== 'AbortError') data.samedate = { status: 'error', value: null, error: err, key: sKey, at: 0 }; }));
   }
   render();
   await Promise.all(jobs);
@@ -326,7 +360,7 @@ function render() {
   const loading = s.status === 'loading';
   const m = metricByKey[state.metric];
 
-  $('badge').textContent = state.mode === 'history' ? 'History' : 'Forecast';
+  $('badge').textContent = { history: 'History', forecast: 'Forecast', samedate: 'Past 3 years' }[state.mode];
   $('chart-loading').hidden = !loading;
   $('error').hidden = s.status !== 'error';
   if (s.status === 'error') $('error-text').textContent = s.error?.message || 'Something went wrong loading the weather.';
@@ -335,7 +369,7 @@ function render() {
   $('source-line').replaceChildren(
     'Data: ',
     Object.assign(document.createElement('a'), { href: SOURCE.url, textContent: SOURCE.name, rel: 'noopener' }),
-    `, model: ${modelLabel}. Times are local to the selected city.`,
+    state.mode === 'samedate' ? `, ${ARCHIVE_SOURCE}. Times are local to the selected city.` : `, model: ${modelLabel}. Times are local to the selected city.`,
   );
 
   if (!d) {
@@ -349,6 +383,8 @@ function render() {
     renderTable(null);
     return;
   }
+
+  if (state.mode === 'samedate') { renderSameDate(d, loading); return; }
 
   const summary = periodSummary(dailyAggregate(d));
   renderTiles(summary, loading);
@@ -371,6 +407,110 @@ function render() {
   try {
     drawChart($('chart'), view);
   } catch (err) {
+    $('chart-empty').hidden = false;
+    $('chart-empty').textContent = 'The chart could not be drawn. The values are in the table below.';
+  }
+}
+
+/* ---------- Same date, past 3 years ---------- */
+
+const YEAR_COLORS = ['#e0a526', '#3d9be0', '#2fae7a'];
+
+function renderSameDate(d, loading) {
+  const m = metricByKey[state.metric];
+  const u = state.units;
+  const unit = unitOf(m, u);
+  const dec = decimalsOf(m, u);
+  const conv = v => (v == null ? null : convert(m, v, u));
+  const years = d.years.map(y => y.year);
+  const last = d.years[d.years.length - 1];
+  const s = sameDateSummary(d);
+
+  // Tiles: pooled 3-year figures; each year's own average underneath.
+  $('tiles').replaceChildren(...METRICS.map(x => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tile';
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', String(state.metric === x.key));
+    const label = document.createElement('span');
+    label.className = 't-label';
+    label.textContent = x.dailyAgg === 'sum' ? `${x.short}, avg per day` : `${x.short}, 3-yr average`;
+    const val = document.createElement('span');
+    val.className = 't-value';
+    val.textContent = format(x, s[x.key].avg, u);
+    const sub = document.createElement('span');
+    sub.className = 't-sub';
+    if (x.dailyAgg === 'sum') {
+      const wd = s.precipitation.wetDaysPerWindow;
+      sub.textContent = s[x.key].avg == null ? 'No data'
+        : `Avg ${format(x, s.precipitation.totalPerWindow, u)} per ${d.days} days · ${wd.toFixed(1).replace(/\.0$/, '')} wet days`;
+    } else {
+      sub.textContent = s.perYear.map(p => `${p.year}: ${format(x, p.s[x.key].avg, u)}`).join(' · ');
+    }
+    b.append(label, val, sub);
+    b.addEventListener('click', () => { state.metric = x.key; persist(); render(); });
+    return b;
+  }));
+
+  const leapNote = d.month === 2 && d.day === 29 ? ' (Feb 28 in years without a Feb 29)' : '';
+  const endLabel = fmtDate(`2000-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`);
+  const range = `${fmtDate(last.startDate)} to ${endLabel}`;
+  $('period-line').textContent = `Same date: the ${d.days} days ending ${endLabel}${leapNote} (${range}) in ${years.join(', ')}. Source: ${ARCHIVE_SOURCE}; the model setting does not apply here.`;
+
+  const base = {
+    type: m.chart, unit, decimals: dec, forecast: false, seriesLabel: '3-yr average', mainColor: '--past3',
+    beginAtZero: m.kind === 'precipitation',
+  };
+  const what = m.dailyAgg === 'sum' ? `total ${m.label.toLowerCase()}` : `average ${m.label.toLowerCase()}`;
+  let view;
+  if (state.view === 'daily') {
+    const rows = sameDateDaily(d);
+    view = {
+      ...base,
+      title: `Daily ${what}, same dates in ${years[0]} to ${years[2]}`,
+      sub: `${d.days} days ending ${endLabel}, each year and their average`,
+      labels: rows.map(r => r.date),
+      values: rows.map(r => conv(r.avg[m.key])),
+      extras: years.map((y, i) => ({ label: String(y), color: YEAR_COLORS[i], values: rows.map(r => conv(r.byYear[y]?.[m.key] ?? null)) })),
+      tickLabel: i => fmtDate(rows[i].date),
+      tooltipTitle: i => fmtDate(rows[i].date) + (rows[i].offset === 0 ? ' (chosen date)' : ''),
+      table: {
+        head: ['Date', ...years.map(String), `3-yr avg (${unit})`],
+        rows: rows.map(r => [fmtDate(r.date), ...years.map(y => format(m, r.byYear[y]?.[m.key] ?? null, u, false)), format(m, r.avg[m.key], u, false)]),
+      },
+    };
+  } else {
+    const rows = sameDateHourly(d);
+    view = {
+      ...base,
+      title: `Average ${m.label.toLowerCase()} by hour of day, ${years[0]} to ${years[2]}`,
+      sub: `Each hour averages that hour across the ${d.days} days ending ${endLabel}, in each year`,
+      labels: rows.map(r => r.hour),
+      values: rows.map(r => conv(r.avg[m.key])),
+      extras: years.map((y, i) => ({ label: String(y), color: YEAR_COLORS[i], values: rows.map(r => conv(r.byYear[y][m.key])) })),
+      tickLabel: i => fmtHour(rows[i].hour),
+      tooltipTitle: i => `${fmtHM(rows[i].hour)}, ${d.days}-day average`,
+      extraTooltip: i => `${rows[i].count} readings over 3 years`,
+      table: {
+        head: ['Hour', ...years.map(String), `3-yr avg (${unit})`],
+        rows: rows.map(r => [fmtHM(r.hour), ...years.map(y => format(m, r.byYear[y][m.key], u, false)), format(m, r.avg[m.key], u, false)]),
+      },
+    };
+  }
+  $('chart-title').textContent = view.title;
+  $('chart-sub').textContent = view.sub;
+  renderTable(view.table);
+  const empty = view.values.every(v => v == null);
+  $('chart-empty').hidden = !empty;
+  if (empty) {
+    $('chart-empty').textContent = `No archived ${m.label.toLowerCase()} data is available for this place and date.`;
+    clearChart();
+    return;
+  }
+  try {
+    drawChart($('chart'), view);
+  } catch {
     $('chart-empty').hidden = false;
     $('chart-empty').textContent = 'The chart could not be drawn. The values are in the table below.';
   }
